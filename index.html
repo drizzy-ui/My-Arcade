@@ -170,6 +170,15 @@
   <div id="toast-container" class="fixed top-4 right-4 z-[90] flex flex-col gap-2 pointer-events-none max-w-xs sm:max-w-sm"></div>
 
   <dialog id="arcade-name-gate" style="margin:auto;width:min(92vw,420px);padding:24px;border:1px solid #22d3ee;border-radius:22px;background:#0f172a;color:white;" aria-labelledby="arcade-name-title"><form id="arcade-name-gate-form" class="space-y-4"><h2 id="arcade-name-title" class="text-xl font-black">Willkommen bei MY ARCADE</h2><p class="text-sm text-slate-300">Wähle einen öffentlichen Anzeigenamen und gib deinen Vornamen für die Geschenkzuordnung an. Der Vorname wird verschlüsselt übertragen und ist mit dem privaten Admin-Schlüssel lesbar.</p><input id="arcade-name-gate-input" required minlength="2" maxlength="18" autocomplete="nickname" placeholder="Dein Spielername" class="w-full bg-slate-950 border border-slate-600 rounded-xl p-3"><label for="arcade-first-name" class="block text-sm">Vorname (Geschenkzuordnung)</label><input id="arcade-first-name" required maxlength="40" autocomplete="given-name" placeholder="Dein Vorname" class="w-full bg-slate-950 border border-slate-600 rounded-xl p-3"><p id="arcade-first-error" role="status" class="text-red-300 text-sm"></p><button class="w-full bg-cyan-400 text-slate-950 font-black rounded-xl p-3">Speichern &amp; spielen</button></form></dialog>
+  <dialog id="arcade-gift-edit" style="margin:auto;width:min(92vw,420px);padding:24px;border:1px solid #22d3ee;border-radius:20px;background:#0f172a;color:white;" aria-labelledby="arcade-gift-edit-title">
+    <form id="arcade-gift-edit-form" class="space-y-3">
+      <h2 id="arcade-gift-edit-title" class="font-black text-lg">Vorname bearbeiten</h2>
+      <p class="text-sm text-slate-300">Nur die verschlüsselte Geschenkzuordnung wird korrigiert. Anzeigename und Spielstand bleiben unverändert.</p>
+      <label class="block text-sm" for="arcade-gift-edit-value">Neuer Vorname</label><input id="arcade-gift-edit-value" maxlength="40" required autocomplete="off" class="w-full bg-slate-950 border border-slate-600 rounded-lg p-2">
+      <p id="arcade-gift-edit-status" class="text-sm text-amber-300" role="status"></p>
+      <div class="flex gap-2"><button type="submit" class="bg-cyan-400 text-slate-950 font-bold rounded-lg px-3 py-2">Speichern</button><button type="button" id="arcade-gift-edit-cancel" class="bg-slate-800 rounded-lg px-3 py-2">Abbrechen</button></div>
+    </form>
+  </dialog>
   <div id="arcade-broadcast-banner" hidden role="status" aria-live="assertive"></div>
   <!-- =========================================================
        MAIN PORTAL VIEW
@@ -2768,6 +2777,15 @@
       const nickInput = document.getElementById('arcade-nickname');
       const nickKey = 'my_arcade_nickname_v1';
       const firstKey = 'arcade_gift_first_encrypted_v1';
+      const giftPublic = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2AOsjRabL33yonF1buWXZexCx9IV7xUk0cNMQ6ax6aPOI05qD7YRDtHfT7G1Uvt+QWq16HRsSUnXfumA5spc5HYz8miKOU6tTf03GG7MqrTw6he+Z+pUMmoB53VH/2CQ9MCWTzOxm1Hrs3ViJblqL1qYnjmWruXZAn99yPpKKOky0MWcvQnfABnAoQE01FGOurDUzo03jF2xuN8eGHTDknWRgrwPlEpssxeUWlQO7Bbr2N9GWdOZRJohY9e7b6PwPc5g7xxisHU5osUlZCwtTVrb6gt2j9pQZfM+OEPQOw0hdhuZiCY0uNtgprefLALg5H6PwRGTRYReL5zvSNKAyQIDAQAB';
+      const bytes64 = v => Uint8Array.from(atob(v), c=>c.charCodeAt(0));
+      const to64 = v => btoa(String.fromCharCode(...new Uint8Array(v)));
+      async function encryptGiftName(first) {
+        const key=await crypto.subtle.importKey('spki',bytes64(giftPublic),{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
+        return to64(await crypto.subtle.encrypt({name:'RSA-OAEP'},key,new TextEncoder().encode(first)));
+      }
+      const signMessage = (id,cipher,at) => new TextEncoder().encode(JSON.stringify(['arcade-gift-correction-v1',id,cipher,at]));
+
       const hasFirst = () => {try{return !!localStorage.getItem(firstKey);}catch(_){return false;}};
       const cleanName = v => typeof v === 'string' ? v.trim().slice(0,18) : '';
       let nickname = '', nameChanged = () => {};
@@ -2787,9 +2805,7 @@
         if(!first || cleanName(gateInput.value).length<2){error.textContent='Bitte beide Namen eingeben.';return;}
         const button=e.currentTarget.querySelector('button');button.disabled=true;
         try{
-          const key=await crypto.subtle.importKey('spki',Uint8Array.from(atob('MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2AOsjRabL33yonF1buWXZexCx9IV7xUk0cNMQ6ax6aPOI05qD7YRDtHfT7G1Uvt+QWq16HRsSUnXfumA5spc5HYz8miKOU6tTf03GG7MqrTw6he+Z+pUMmoB53VH/2CQ9MCWTzOxm1Hrs3ViJblqL1qYnjmWruXZAn99yPpKKOky0MWcvQnfABnAoQE01FGOurDUzo03jF2xuN8eGHTDknWRgrwPlEpssxeUWlQO7Bbr2N9GWdOZRJohY9e7b6PwPc5g7xxisHU5osUlZCwtTVrb6gt2j9pQZfM+OEPQOw0hdhuZiCY0uNtgprefLALg5H6PwRGTRYReL5zvSNKAyQIDAQAB'),c=>c.charCodeAt(0)),{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
-          const encrypted=await crypto.subtle.encrypt({name:'RSA-OAEP'},key,new TextEncoder().encode(first));
-          localStorage.setItem(firstKey,btoa(String.fromCharCode(...new Uint8Array(encrypted))));
+          localStorage.setItem(firstKey,await encryptGiftName(first));
           document.getElementById('arcade-first-name').value='';
           saveName(gateInput.value);
         }catch(_){error.textContent='Speichern nicht möglich. Bitte HTTPS und Browserspeicher prüfen.';}
@@ -2808,28 +2824,32 @@
       }
 
       // Origin-local, non-exportable decryption key; never uploaded to Firebase.
-      async function arcadeKeyStore(mode, key) {
+      async function arcadeKeyStore(mode, key, slot='gift') {
         const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('arcade_admin_key_v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('keys');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-        try{return await new Promise((resolve,reject)=>{const tx=db.transaction('keys',mode==='get'?'readonly':'readwrite'),s=tx.objectStore('keys');const r=mode==='get'?s.get('gift'):mode==='delete'?s.delete('gift'):s.put(key,'gift');tx.oncomplete=()=>resolve(r.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}
+        try{return await new Promise((resolve,reject)=>{const tx=db.transaction('keys',mode==='get'?'readonly':'readwrite'),s=tx.objectStore('keys');const r=mode==='get'?s.get(slot):mode==='delete'?s.delete(slot):s.put(key,slot);tx.oncomplete=()=>resolve(r.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}
       }
-      let adminGiftKey=null, keyEpoch=0, redraw=()=>{};
+      let adminGiftKey=null, adminSignKey=null, keyEpoch=0, redraw=()=>{};
       const keyStatus=document.getElementById('arcade-admin-key-status');
-      async function restoreGiftKey(){const epoch=++keyEpoch;try{const key=await arcadeKeyStore('get');if(isAdmin()&&epoch===keyEpoch&&key){adminGiftKey=key;keyStatus.textContent='Schlüssel verfügbar.';redraw();}}catch(_){} }
+      async function restoreGiftKey(){const epoch=++keyEpoch;try{const [key,sign]=await Promise.all([arcadeKeyStore('get'),arcadeKeyStore('get',null,'gift-sign')]);if(isAdmin()&&epoch===keyEpoch&&key){adminGiftKey=key;adminSignKey=sign||null;keyStatus.textContent=sign?'Schlüssel verfügbar · Bearbeiten möglich.':'Schlüssel verfügbar · zum Bearbeiten einmal erneut laden.';redraw();}}catch(_){} }
       async function loadGiftKey(readText){
         if(!isAdmin())return;
         const epoch=++keyEpoch;keyStatus.textContent='Schlüssel wird geladen…';
         try{
           const raw=(await readText()).replace(/\s/g,'');
           const key=await crypto.subtle.importKey('pkcs8',Uint8Array.from(atob(raw),c=>c.charCodeAt(0)),{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
-          if(!isAdmin()||epoch!==keyEpoch)return;adminGiftKey=key;
+          const sign=await crypto.subtle.importKey('pkcs8',bytes64(raw),{name:'RSA-PSS',hash:'SHA-256'},false,['sign']);
+          const verify=await crypto.subtle.importKey('spki',bytes64(giftPublic),{name:'RSA-PSS',hash:'SHA-256'},false,['verify']);
+          const test=new TextEncoder().encode('arcade-key-check');
+          if(!await crypto.subtle.verify({name:'RSA-PSS',saltLength:32},verify,await crypto.subtle.sign({name:'RSA-PSS',saltLength:32},sign,test),test))throw Error('wrong key');
+          if(!isAdmin()||epoch!==keyEpoch)return;adminGiftKey=key;adminSignKey=sign;
           keyStatus.textContent='Schlüssel geladen.';redraw();
-          if(document.getElementById('arcade-admin-key-remember').checked){try{await arcadeKeyStore('put',key);if(isAdmin()&&epoch===keyEpoch)keyStatus.textContent='Schlüssel geladen und auf diesem Gerät gespeichert.';}catch(_){if(isAdmin()&&epoch===keyEpoch)keyStatus.textContent='Schlüssel geladen, aber dauerhaftes Speichern fehlgeschlagen.';}}
+          if(document.getElementById('arcade-admin-key-remember').checked){try{await arcadeKeyStore('put',key);await arcadeKeyStore('put',sign,'gift-sign');if(isAdmin()&&epoch===keyEpoch)keyStatus.textContent='Schlüssel geladen und auf diesem Gerät gespeichert.';}catch(_){if(isAdmin()&&epoch===keyEpoch)keyStatus.textContent='Schlüssel geladen, aber dauerhaftes Speichern fehlgeschlagen.';}}
         }catch(_){if(isAdmin()&&epoch===keyEpoch)keyStatus.textContent='Schlüssel ungültig oder Datei nicht lesbar.';}
       }
       document.getElementById('arcade-admin-key-file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{await loadGiftKey(()=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsText(file);}));}finally{e.target.value='';}});
       document.getElementById('arcade-key-paste-load').onclick=async()=>{const field=document.getElementById('arcade-key-paste');const value=field.value;field.value='';await loadGiftKey(()=>value);};
-      document.getElementById('arcade-admin-key-forget').onclick=async()=>{++keyEpoch;adminGiftKey=null;try{await arcadeKeyStore('delete');keyStatus.textContent='Schlüssel entfernt.';}catch(_){keyStatus.textContent='Entfernen fehlgeschlagen.';}redraw();};
-      new MutationObserver(()=>{if(isAdmin()){restoreGiftKey();redraw();}else{++keyEpoch;adminGiftKey=null;keyStatus.textContent='';}}).observe(toolbar,{attributes:true,attributeFilter:['class']});
+      document.getElementById('arcade-admin-key-forget').onclick=async()=>{++keyEpoch;adminGiftKey=null;adminSignKey=null;try{await arcadeKeyStore('delete');await arcadeKeyStore('delete',null,'gift-sign');keyStatus.textContent='Schlüssel entfernt.';}catch(_){keyStatus.textContent='Entfernen fehlgeschlagen.';}redraw();};
+      new MutationObserver(()=>{if(isAdmin()){restoreGiftKey();redraw();}else{++keyEpoch;adminGiftKey=null;adminSignKey=null;keyStatus.textContent='';}}).observe(toolbar,{attributes:true,attributeFilter:['class']});
       if(isAdmin())restoreGiftKey();
       const status = document.getElementById('arcade-broadcast-status');
       new MutationObserver(() => { if (!isAdmin()) { adminList.textContent = ''; adminCount.textContent = ''; } }).observe(toolbar,{attributes:true,attributeFilter:['class']});
@@ -2874,6 +2894,36 @@
           else localStorage.setItem(key, browserId);
         } catch (_) { /* Private storage unavailable: count this tab separately. */ }
 
+        const corrections = fb.ref(db,'arcade/giftNameCorrectionsV1');
+        const verifiedCorrections = new Map();
+        let correctionEpoch=0, correctionReadable=false;
+        const editor=document.getElementById('arcade-gift-edit'), editForm=document.getElementById('arcade-gift-edit-form'), editValue=document.getElementById('arcade-gift-edit-value'), editStatus=document.getElementById('arcade-gift-edit-status');
+        let editTarget=null;
+        function closeEditor(){editTarget=null;editValue.value='';editStatus.textContent='';if(editor.open)editor.close();}
+        document.getElementById('arcade-gift-edit-cancel').onclick=closeEditor;
+        editor.addEventListener('cancel',e=>{e.preventDefault();closeEditor();});
+        new MutationObserver(()=>{if(!isAdmin())closeEditor();}).observe(toolbar,{attributes:true,attributeFilter:['class']});
+        async function openEditor(id,person){
+          if(!isAdmin()||!adminGiftKey||!adminSignKey||!correctionReadable)return;
+          const key=adminGiftKey;editTarget=id;editValue.value='';editStatus.textContent='';
+          document.getElementById('arcade-gift-edit-title').textContent='Vorname bearbeiten · '+person.name;
+          editor.showModal();
+          const cipher=verifiedCorrections.get(id)?.cipher||person.giftCipher;
+          if(cipher)try{const plain=await crypto.subtle.decrypt({name:'RSA-OAEP'},key,bytes64(cipher));if(editor.open&&editTarget===id&&adminGiftKey===key&&isAdmin()&&!editValue.value)editValue.value=new TextDecoder().decode(plain).slice(0,40);}catch(_){}
+        }
+        editForm.addEventListener('submit',async e=>{
+          e.preventDefault();const id=editTarget, key=adminSignKey, value=editValue.value.trim();
+          if(!isAdmin()||!key||!id||!value||value.length>40||!correctionReadable)return;
+          const btn=editForm.querySelector('button[type=submit]');btn.disabled=true;editStatus.textContent='Speichere …';
+          try{
+            const cipher=await encryptGiftName(value), at=Math.max(Math.floor(now()),(verifiedCorrections.get(id)?.at||0)+1);
+            const sig=to64(await crypto.subtle.sign({name:'RSA-PSS',saltLength:32},key,signMessage(id,cipher,at)));
+            if(!isAdmin()||adminSignKey!==key||editTarget!==id)return;
+            await fb.set(fb.child(corrections,id),{cipher,at,sig});
+            if(editTarget===id)closeEditor();
+          }catch(_){if(editTarget===id)editStatus.textContent='Speichern fehlgeschlagen. Datenbankzugriff prüfen.';}
+          finally{btn.disabled=false;}
+        });
         let connected = false, readable = false, data = null, offset = 0;
         let pageActive = true, connection = null, busy = false, dirty = false, writeFailed = false;
         const expireMs = 150000, refreshMs = 45000;
@@ -2910,8 +2960,9 @@
               const name = document.createElement('span'); name.className = 'font-bold text-slate-100'; name.textContent = person.name || ('Gast ' + id.slice(0,4));
               const game = document.createElement('span'); game.className = person.active ? 'text-cyan-300' : 'text-slate-400'; game.textContent = person.active ? ('🎮 ' + ([...person.games].join(' · ') || 'Spiel unbekannt')) : 'Im Portal / inaktiv';
               row.append(name,game); rows.append(row);
-              const key=adminGiftKey;
-              if(key&&typeof person.giftCipher==='string'&&person.giftCipher.length===344)crypto.subtle.decrypt({name:'RSA-OAEP'},key,Uint8Array.from(atob(person.giftCipher),c=>c.charCodeAt(0))).then(plain=>{if(isAdmin()&&adminGiftKey===key&&row.isConnected)name.textContent=person.name+' · Vorname: '+new TextDecoder().decode(plain).slice(0,40);}).catch(()=>{});
+              const key=adminGiftKey, cipher=verifiedCorrections.get(id)?.cipher||person.giftCipher;
+              if(key){const edit=document.createElement('button');edit.type='button';edit.textContent='✏️ Vorname ändern';edit.className='text-xs font-bold text-cyan-300 border border-slate-600 rounded px-2 py-1';edit.disabled=!adminSignKey||!correctionReadable;edit.title=edit.disabled?'Schlüssel erneut laden oder Datenbankverbindung prüfen.':'Vornamen korrigieren';edit.onclick=()=>openEditor(id,person);row.append(edit);}
+              if(key&&typeof cipher==='string'&&cipher.length===344)crypto.subtle.decrypt({name:'RSA-OAEP'},key,bytes64(cipher)).then(plain=>{if(isAdmin()&&adminGiftKey===key&&row.isConnected)name.textContent=person.name+' · Vorname: '+new TextDecoder().decode(plain).slice(0,40);}).catch(()=>{});
             }
             if (!grouped.size) rows.append(document.createTextNode('Keine Besucher online.'));
             adminList.replaceChildren(rows);
@@ -2935,16 +2986,16 @@
                   c.armed = true;
                 }
                 if (connection !== c || !connected || !pageActive || nickname.length < 2) continue;
-                const isPlaying = playing(), game = gameTitle(), nick = nickname;
-                if (!c.published || c.lastPlaying !== isPlaying || c.lastGame !== game || c.lastNick !== nick || now() - c.lastWrite >= refreshMs) {
-                  await fb.set(c.ref, { browserId, playing: isPlaying, game, nickname:nick, giftCipher:localStorage.getItem(firstKey)||'', lastSeen: fb.serverTimestamp() });
+                const isPlaying = playing(), game = gameTitle(), nick = nickname, cipher=localStorage.getItem(firstKey)||'';
+                if (!c.published || c.lastPlaying !== isPlaying || c.lastGame !== game || c.lastNick !== nick || c.lastCipher !== cipher || now() - c.lastWrite >= refreshMs) {
+                  await fb.set(c.ref, { browserId, playing: isPlaying, game, nickname:nick, giftCipher:cipher, lastSeen: fb.serverTimestamp() });
                   if (connection !== c || !connected || !pageActive || nickname.length < 2) continue;
                   c.published = true;
-                  c.lastPlaying = isPlaying; c.lastGame = game; c.lastNick = nick;
+                  c.lastPlaying = isPlaying; c.lastGame = game; c.lastNick = nick; c.lastCipher=cipher;
                   c.lastWrite = now();
                   writeFailed = false;
                   render();
-                  if (playing() !== isPlaying || gameTitle() !== game || nickname !== nick) dirty = true;
+                  if (playing() !== isPlaying || gameTitle() !== game || nickname !== nick || (localStorage.getItem(firstKey)||'')!==cipher) dirty = true;
                 }
               } catch (e) {
                 if (connection === c) { writeFailed = true; unavailable(); }
@@ -2967,6 +3018,27 @@
           bannerTimer = setTimeout(()=> { banner.hidden = true; banner.textContent = ''; },3000);
         }, () => { if (isAdmin()) status.textContent = 'Nachrichtenpfad arcade/liveBroadcastV1 nicht lesbar.'; });
         nameChanged = reconcile;
+        // Only accept corrections signed with the existing private admin key.
+        fb.onValue(corrections,async snap=>{
+          const epoch=++correctionEpoch;
+          try{
+            const verify=await crypto.subtle.importKey('spki',bytes64(giftPublic),{name:'RSA-PSS',hash:'SHA-256'},false,['verify']);
+            const next=new Map();
+            await Promise.all(Object.entries(snap.val()||{}).map(async ([id,c])=>{
+              try{if(!/^[a-zA-Z0-9-]{16,80}$/.test(id)||typeof c?.cipher!=='string'||c.cipher.length!==344||typeof c.sig!=='string'||c.sig.length!==344||!Number.isSafeInteger(c.at)||c.at<=0)return;
+                if(await crypto.subtle.verify({name:'RSA-PSS',saltLength:32},verify,bytes64(c.sig),signMessage(id,c.cipher,c.at)))next.set(id,c);
+              }catch(_){}
+            }));
+            if(epoch!==correctionEpoch)return;
+            verifiedCorrections.clear();for(const [id,c] of next)verifiedCorrections.set(id,c);correctionReadable=true;
+            const own=next.get(browserId), marker='arcade_gift_correction_at_v1_'+browserId;
+            if(own&&own.at>Number(localStorage.getItem(marker)||0)){
+              localStorage.setItem(firstKey,own.cipher);localStorage.setItem(marker,String(own.at));
+              if(nickname.length>=2&&gate.open)gate.close();reconcile();
+            }
+            render();
+          }catch(_){if(epoch===correctionEpoch){correctionReadable=false;render();}}
+        },()=>{++correctionEpoch;correctionReadable=false;render();});
         new MutationObserver(render).observe(toolbar,{attributes:true,attributeFilter:['class']});
         fb.onValue(root, snap => {
           data = snap.val(); readable = true; render();
